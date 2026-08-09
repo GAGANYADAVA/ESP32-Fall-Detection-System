@@ -1,0 +1,141 @@
+#include <WiFi.h>
+#include <WiFiClientSecure.h>
+#include <UniversalTelegramBot.h>
+#include <Wire.h>
+#include <MPU6050.h>
+
+// WiFi
+const char* ssid = "YOUR_WIFI_SSID";
+const char* password = "YOUR_WIFI_PASSWORD";
+
+// Telegram
+#define BOT_TOKEN "YOUR_TELEGRAM_BOT_TOKEN"
+#define CHAT_ID "YOUR_TELEGRAM_CHAT_ID"
+
+WiFiClientSecure client;
+UniversalTelegramBot bot(BOT_TOKEN, client);
+
+// MPU6050
+MPU6050 mpu;
+
+// Pins
+#define LED_PIN 2
+#define BUZZER_PIN 4
+#define BUTTON_PIN 15
+
+bool alertSent = false;
+
+void setup() {
+
+  Serial.begin(115200);
+
+  pinMode(LED_PIN, OUTPUT);
+  pinMode(BUZZER_PIN, OUTPUT);
+  pinMode(BUTTON_PIN, INPUT_PULLUP);
+
+  digitalWrite(LED_PIN, LOW);
+  digitalWrite(BUZZER_PIN, LOW);
+
+  // MPU6050
+  Wire.begin(21, 22);
+
+  Serial.println("Starting MPU6050");
+
+  mpu.initialize();
+
+  if (mpu.testConnection()) {
+    Serial.println("MPU6050 Ready");
+  }
+
+  // WiFi
+  Serial.print("Connecting WiFi");
+
+  WiFi.begin(ssid, password);
+
+  while (WiFi.status() != WL_CONNECTED) {
+    delay(500);
+    Serial.print(".");
+  }
+
+  Serial.println();
+  Serial.println("WiFi Connected");
+
+  // Telegram
+  client.setInsecure();
+
+  if (bot.sendMessage(
+        CHAT_ID,
+        "✅ Fall Detection System Started",
+        "")) {
+
+    Serial.println("Telegram Connected");
+
+  } else {
+
+    Serial.println("Telegram Failed");
+  }
+}
+
+void loop() {
+
+  int16_t ax, ay, az;
+  int16_t gx, gy, gz;
+
+  mpu.getMotion6(
+    &ax, &ay, &az,
+    &gx, &gy, &gz
+  );
+
+  Serial.print("AX=");
+  Serial.print(ax);
+
+  Serial.print(" AY=");
+  Serial.print(ay);
+
+  Serial.print(" AZ=");
+  Serial.println(az);
+
+  // FALL DETECTION
+  if ((abs(ax) > 15000 ||
+       abs(ay) > 15000 ||
+       abs(az) > 15000) &&
+      !alertSent) {
+
+    alertSent = true;
+
+    Serial.println("FALL DETECTED!");
+
+    digitalWrite(LED_PIN, HIGH);
+    digitalWrite(BUZZER_PIN, HIGH);
+
+    bot.sendMessage(
+      CHAT_ID,
+      "🚨 FALL DETECTED!\nPlease check the elder person immediately.",
+      ""
+    );
+  }
+
+  // BUTTON CANCEL
+  if (alertSent) {
+
+    if (digitalRead(BUTTON_PIN) == LOW) {
+
+      Serial.println("Alert Cancelled");
+
+      digitalWrite(LED_PIN, LOW);
+      digitalWrite(BUZZER_PIN, LOW);
+
+      bot.sendMessage(
+        CHAT_ID,
+        "✅ Alert Cancelled",
+        ""
+      );
+
+      alertSent = false;
+
+      delay(500);
+    }
+  }
+
+  delay(500);
+}
